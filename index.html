@@ -303,6 +303,7 @@ p{margin:0}
 @media (max-width:420px){ .brand span{display:none} .xp-pill .bar{width:50px} }
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
+<script src="https://accounts.google.com/gsi/client" async></script>
 </head>
 <body>
 
@@ -340,30 +341,6 @@ p{margin:0}
 
 <div id="toasts" aria-live="polite"></div>
 
-<script>
-/* Ipinapadala ang progreso sa Google Sheet sa pamamagitan ng Apps Script web app */
-(function(){
-  var API = "https://script.google.com/macros/s/AKfycbz_CUwkoATtIT6sI_rxn9GV96IHiZuTK28R9M72EdUCFZEeDIIZjWgFWQwY807L3_US/exec";
-  function runner(){
-    var ok = null, fail = null, r = {
-      withSuccessHandler: function(f){ ok = f; return r; },
-      withFailureHandler: function(f){ fail = f; return r; }
-    };
-    ["login","saveProgress"].forEach(function(fn){
-      r[fn] = function(){
-        var o = ok, f = fail, args = Array.prototype.slice.call(arguments);
-        fetch(API, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({fn:fn, args:args}), keepalive: fn==="saveProgress"})
-          .then(function(res){ return res.json(); })
-          .then(function(j){ if(j.ok){ o && o(j.result); } else { f && f(new Error(j.error)); } })
-          .catch(function(e){ f && f(e); });
-      };
-    });
-    return r;
-  }
-  window.google = { script: {} };
-  Object.defineProperty(window.google.script, "run", { get: runner });
-})();
-</script>
 <script>
 /* =====================================================================
    MGA VIDEO — dito idadagdag ang mga video ng bawat aralin.
@@ -1057,16 +1034,14 @@ function renderBadges(){
   </div>
   <div class="subrow"><span>Salamat sa pag-aaral! <b>Mag-subscribe sa YouTube channel</b> para sa iba pang video tungkol sa food safety.</span>${subBtn("Mag-subscribe sa YouTube")}</div>
 
-  <div class="section-head"><h2>Magsimula ulit</h2><p>${ME?`Naka-save online bilang <b style="display:inline;font-size:inherit">${esc(ME)}</b>. Mag-log in gamit ang parehong pangalan at PIN sa ibang device.`:"Bisita ka: sa browser na ito lang naka-save ang progreso."}</p></div>
-  <div class="btn-row"><button class="btn ghost" data-act="logout">${ME?"Mag-log out":"Mag-log in"}</button><button class="btn ${resetArmed?"warn":"ghost"}" data-act="reset">${resetArmed?"I-click ulit para burahin lahat":"Burahin ang progreso ko"}</button></div>`;
+  <div class="section-head"><h2>Magsimula ulit</h2><p>Naka-save online sa Google account na <b style="display:inline;font-size:inherit">${esc(ME)}</b>. Awtomatikong lalabas ang progreso mo sa kahit anong device na naka-sign in ka sa Google.</p></div>
+  <div class="btn-row"><button class="btn ghost" data-act="logout">Mag-sign out</button><button class="btn ${resetArmed?"warn":"ghost"}" data-act="reset">${resetArmed?"I-click ulit para burahin lahat":"Burahin ang progreso ko"}</button></div>`;
   $("#nm").addEventListener("input",e=>{ S.name=e.target.value.slice(0,60); save(); $("#certname").textContent=S.name||"Iyong Pangalan"; });
 }
 
 /* ---------- Events ---------- */
 const ACT = {
-  login(){ doLogin(); },
-  guest(){ NEEDLOGIN=false; ME=""; try{ localStorage.removeItem(LOGIN_KEY); }catch(e){} route(); },
-  logout(){ pushNow(); ME=""; PIN=""; try{ localStorage.removeItem(LOGIN_KEY); }catch(e){} S={read:{},quiz:{},games:{},watched:{},chal:0,name:""}; NEEDLOGIN=true; paintHeader(); go("home"); },
+  logout(){ signOut(); },
   read(b){ const id=b.dataset.t; commit(()=>{ S.read[id]=true; }); renderRead(id); refreshSide(); },
   vsel(b){ VSEL[b.dataset.t]=+b.dataset.i; renderVideo(b.dataset.t); },
   watched(b){ markWatched(b.dataset.t, b.dataset.v); },  ans(b){
@@ -1111,71 +1086,88 @@ window.addEventListener("click",e=>{
 },true);
 window.addEventListener("hashchange",()=>{ HASH=location.hash.slice(1); route(); });
 window.addEventListener("popstate",()=>{ HASH=location.hash.slice(1); route(); });
-/* ---------- Online na pag-save: pangalan + PIN (Google Apps Script + Google Sheet) ---------- */
-var CLOUD = typeof google!=="undefined" && google.script && google.script.run;
-var LOGIN_KEY = "fsq-login-v1", ME = "", PIN = "", NEEDLOGIN = !!CLOUD, SYNC = null, DIRTY = false, SAVING = false, ERRSHOWN = false, LOGGING = false;
-function summary(){ const x=xp(); return {name:S.name||ME, xp:x, level:levelOf(x).name, badges:TOPICS.filter(t=>badgeOn(t.id)).length,
+/* ---------- Online na pag-save gamit ang Google account (Apps Script + Google Sheet) ---------- */
+var API = "https://script.google.com/macros/s/AKfycbz_CUwkoATtIT6sI_rxn9GV96IHiZuTK28R9M72EdUCFZEeDIIZjWgFWQwY807L3_US/exec", CLIENT_ID = "892346692571-3hilv960fq5r2kjgcompdguerqtgn17f.apps.googleusercontent.com";
+var CLOUDRUN = { get run(){
+  var ok = null, fail = null, r = { withSuccessHandler(f){ ok=f; return r; }, withFailureHandler(f){ fail=f; return r; } };
+  ["gLogin","resume","saveProgress"].forEach(fn=>{ r[fn] = function(){
+    var o=ok, f=fail, args=[].slice.call(arguments);
+    fetch(API, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({fn:fn, args:args}), keepalive: fn==="saveProgress"})
+      .then(res=>res.json()).then(j=>{ if(j.ok){ o&&o(j.result); } else { f&&f(new Error(j.error)); } }).catch(e=>{ f&&f(e); });
+  }; });
+  return r;
+} };
+var SESS_KEY = "fsq-session-v1", ME = "", SESSION = "", NEEDLOGIN = true, SYNC = null, DIRTY = false, SAVING = false, ERRSHOWN = false, LOGGING = false, GSI_INIT = false;
+function fresh(){ return {read:{},quiz:{},games:{},watched:{},chal:0,name:""}; }
+function summary(){ const x=xp(); return {name:S.name||"", xp:x, level:levelOf(x).name, badges:TOPICS.filter(t=>badgeOn(t.id)).length,
   done:TOPICS.filter(t=>done(t.id)).length, chal:S.chal||0, quiz:TOPICS.map(t=>t.n+":"+(S.quiz[t.id]==null?"-":S.quiz[t.id])).join("  ")}; }
-function cloudSave(){ if(!CLOUD || !ME) return; DIRTY=true; clearTimeout(SYNC); SYNC=setTimeout(pushNow,1200); }
+function cloudSave(){ if(!SESSION) return; DIRTY=true; clearTimeout(SYNC); SYNC=setTimeout(pushNow,1200); }
 function pushNow(){
-  if(!CLOUD || !DIRTY || SAVING || !ME) return; DIRTY=false; SAVING=true;
-  google.script.run
+  if(!DIRTY || SAVING || !SESSION) return; DIRTY=false; SAVING=true;
+  CLOUDRUN.run
     .withSuccessHandler(()=>{ SAVING=false; ERRSHOWN=false; if(DIRTY) pushNow(); })
-    .withFailureHandler(()=>{ SAVING=false; DIRTY=true; if(!ERRSHOWN){ ERRSHOWN=true; toast("Hindi ma-save online ngayon. Susubukan ulit…"); } clearTimeout(SYNC); SYNC=setTimeout(pushNow,8000); })
-    .saveProgress(ME, PIN, JSON.stringify(S), summary());
+    .withFailureHandler(err=>{ SAVING=false;
+      if(/BAD_SESSION/.test(err && err.message)){ toast("Mag-sign in ulit para ma-save ang progreso mo."); signOut(true); return; }
+      DIRTY=true; if(!ERRSHOWN){ ERRSHOWN=true; toast("Hindi ma-save online ngayon. Susubukan ulit…"); } clearTimeout(SYNC); SYNC=setTimeout(pushNow,8000); })
+    .saveProgress(SESSION, JSON.stringify(S), summary());
 }
 window.addEventListener("pagehide", pushNow);
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") pushNow(); });
 
-const LOGIN_ERR = {WRONG_PIN:"Mali ang PIN, o may gumagamit na ng pangalang ito. Kung bago ka, idagdag ang apelyido o section mo.",
-  LOCKED:"Masyadong maraming maling PIN. Subukan ulit pagkalipas ng 10 minuto.", BAD_NAME:"Isulat ang buong pangalan (3 letra pataas).",
-  BAD_PIN_FORMAT:"Ang PIN ay 4 na numero."};
+function loadingScreen(t){ $("#app").innerHTML='<div class="narrow" style="padding:80px 0;text-align:center"><p class="muted" style="font-weight:700">'+t+'</p></div>'; }
+function applyLogin(r, isNew){
+  LOGGING=false; ME=r.email; SESSION=r.session; NEEDLOGIN=false;
+  try{ localStorage.setItem(SESS_KEY, SESSION); }catch(e){}
+  S = fresh(); if(r.data){ try{ S = Object.assign(S, JSON.parse(r.data)); }catch(e){} }
+  if(!S.name) S.name = r.name && r.name.indexOf("@")<0 ? r.name : "";
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  if(r.created) cloudSave();
+  if(isNew) toast(r.created ? "Maligayang pagdating, "+r.name+"!" : "Maligayang pagbabalik, "+(S.name||r.name)+"!");
+  paintHeader(); route();
+}
+function gsiReady(cb){ (function w(){ if(window.google && google.accounts && google.accounts.id) cb(); else setTimeout(w,100); })(); }
+function onCredential(resp){
+  LOGGING=true; loadingScreen("Nagsa-sign in…");
+  CLOUDRUN.run.withSuccessHandler(r=>applyLogin(r,true))
+    .withFailureHandler(()=>{ LOGGING=false; renderLogin("Hindi makapag-sign in. Subukan ulit."); })
+    .gLogin(resp.credential);
+}
 function renderLogin(msg){
+  if(LOGGING) return loadingScreen("Nagsa-sign in…");
   $("#shell").classList.remove("with-side");
   document.querySelectorAll("[data-nav]").forEach(a=>a.removeAttribute("aria-current"));
-  $("#app").innerHTML = `<div class="narrow" style="max-width:460px;padding:28px 0">
+  $("#app").innerHTML = `<div class="narrow" style="max-width:480px;padding:28px 0">
     <span class="eyebrow">Food Safety Quest</span>
-    <h1 style="font-size:clamp(2rem,6vw,2.6rem);font-weight:900;line-height:1.1">Mag-log in para ma-save ang progreso mo</h1>
-    <p class="muted">Unang beses? Isulat ang pangalan mo at gumawa ng 4-digit na PIN. Gamitin ang parehong pangalan at PIN sa kahit anong device para ituloy ang progreso mo.</p>
-    <div class="field"><label for="lg-name">Buong pangalan</label><input id="lg-name" maxlength="60" autocomplete="name" placeholder="hal. Juan Dela Cruz" value="${esc(ME||"")}"></div>
-    <div class="field"><label for="lg-pin">PIN (4 na numero)</label><input id="lg-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" type="password"></div>
-    ${msg?`<div class="lock-note" style="margin:0"><div><b>${esc(msg)}</b></div></div>`:""}
-    <div class="btn-row"><button class="btn" data-act="login" id="lg-go">${LOGGING?"Sandali…":"Pumasok"}</button><button class="btn ghost" data-act="guest">Maglaro bilang bisita</button></div>
-    <p class="muted" style="font-size:.88rem">Bisita: sa device na ito lang mase-save ang progreso. Nakalimutan ang PIN? Sabihan ang guro mo.</p>
+    <h1 style="font-size:clamp(2rem,6vw,2.6rem);font-weight:900;line-height:1.1">Mag-sign in gamit ang Google account mo</h1>
+    <p class="muted">Isang pindot lang. Mase-save ang progreso mo sa Google account mo, kaya itutuloy mo ito sa kahit anong device. Sa susunod mong pagbisita, awtomatiko ka nang naka-sign in.</p>
+    ${msg?`<div class="lock-note" style="margin:0 0 14px"><div><b>${esc(msg)}</b></div></div>`:""}
+    <div id="gbtn" style="min-height:44px;margin:18px 0"></div>
+    <p class="muted" style="font-size:.88rem">Pangalan at email lang ang makikita ng guro mo. Hindi namin makikita ang password mo.</p>
   </div>`;
-  const p=$("#lg-pin"), n=$("#lg-name"); [n,p].forEach(el=>el.addEventListener("keydown",e=>{ if(e.key==="Enter") doLogin(); }));
-  p.addEventListener("input",()=>{ p.value=p.value.replace(/\D/g,"").slice(0,4); });
   window.scrollTo(0,0);
+  gsiReady(()=>{
+    if(!GSI_INIT){ GSI_INIT=true; google.accounts.id.initialize({client_id:CLIENT_ID, callback:onCredential, auto_select:true, cancel_on_tap_outside:false, use_fedcm_for_prompt:true}); }
+    const b=$("#gbtn"); if(!b) return;
+    google.accounts.id.renderButton(b, {theme:"filled_blue", size:"large", shape:"pill", text:"continue_with", locale:"fil"});
+    google.accounts.id.prompt();
+  });
 }
-function doLogin(silent){
-  if(LOGGING) return;
-  const name = silent ? silent.name : ($("#lg-name").value||"").trim(), pin = silent ? silent.pin : ($("#lg-pin").value||"").trim();
-  if(name.length<3) return renderLogin(LOGIN_ERR.BAD_NAME);
-  if(!/^\d{4}$/.test(pin)) return renderLogin(LOGIN_ERR.BAD_PIN_FORMAT);
-  LOGGING=true; if(!silent) renderLogin(); else $("#app").innerHTML='<div class="narrow" style="padding:80px 0;text-align:center"><p class="muted" style="font-weight:700">Nilo-load ang progreso mo…</p></div>';
-  google.script.run
-    .withSuccessHandler(r=>{
-      LOGGING=false; ME=r.name; PIN=pin; NEEDLOGIN=false;
-      try{ localStorage.setItem(LOGIN_KEY, JSON.stringify({name:name, pin:pin})); }catch(e){}
-      S = {read:{},quiz:{},games:{},watched:{},chal:0,name:""};
-      if(r.data){ try{ S = Object.assign(S, JSON.parse(r.data)); }catch(e){} }
-      if(!S.name) S.name = name;
-      try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
-      if(r.created){ cloudSave(); toast("Bagong account: "+name+". Tandaan ang PIN mo!"); } else toast("Maligayang pagbabalik, "+(S.name||name)+"!");
-      paintHeader(); go("home");
-    })
-    .withFailureHandler(err=>{
-      LOGGING=false; const code=String(err && err.message || "").replace(/^.*?(WRONG_PIN|LOCKED|BAD_NAME|BAD_PIN_FORMAT).*$/,"$1");
-      if(silent){ try{ localStorage.removeItem(LOGIN_KEY); }catch(e){} }
-      ME=""; renderLogin(LOGIN_ERR[code] || "Hindi maka-connect. Subukan ulit.");
-      if(silent){ $("#lg-name").value = silent.name; }
-    })
-    .login(name, pin);
+function signOut(keepAuto){
+  pushNow(); ME=""; SESSION="";
+  try{ localStorage.removeItem(SESS_KEY); localStorage.removeItem(KEY); }catch(e){}
+  if(!keepAuto && window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+  S = fresh(); NEEDLOGIN = true; paintHeader(); go("home");
 }
 function boot(){
-  if(!CLOUD){ NEEDLOGIN=false; route(); return; }
-  let saved=null; try{ saved=JSON.parse(localStorage.getItem(LOGIN_KEY)||"null"); }catch(e){}
-  if(saved && saved.name && saved.pin) doLogin(saved); else route();
+  let sess=""; try{ sess=localStorage.getItem(SESS_KEY)||""; }catch(e){}
+  if(!sess){ route(); return; }
+  loadingScreen("Nilo-load ang progreso mo…");
+  CLOUDRUN.run.withSuccessHandler(r=>applyLogin(r,false))
+    .withFailureHandler(err=>{
+      if(/BAD_SESSION/.test(err && err.message)){ try{ localStorage.removeItem(SESS_KEY); }catch(e){} route(); }
+      else renderLogin("Hindi maka-connect. Tingnan ang internet mo at i-refresh ang page.");
+    })
+    .resume(sess);
 }
 boot();
 </script>
