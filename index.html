@@ -1194,6 +1194,7 @@ function certBox(){
     : "Hindi pa naipadala ang PDF. Pindutin ang \"Ipadala ulit sa Gmail\".";
   return `<div id="certbox" style="margin-top:14px;padding:14px 16px;border-radius:16px;background:var(--soft);width:100%;max-width:520px;text-align:left">
     <p style="margin:0 0 6px"><span class="muted">Serial No.:</span> <b class="num" style="font-size:1.1rem;letter-spacing:.5px">${c.serial?esc(c.serial):"—"}</b></p>
+    ${c.serial&&c.maxXp?`<p style="margin:0 0 6px"><span class="muted">Puntos:</span> <b class="num" style="font-size:1.1rem">${c.score} / 100</b> <span class="muted num" style="font-size:.88rem">(${c.xp} sa ${c.maxXp} XP)</span></p>`:""}
     <p class="muted" style="margin:0 0 10px;font-size:.92rem">${st}</p>
     ${c.serial?`<div class="btn-row"><button class="btn" data-act="certsend" ${CLAIMING?"disabled":""}>Ipadala ulit sa Gmail</button><a class="btn ghost" href="?cert=${encodeURIComponent(c.serial)}" target="_blank" rel="noopener">I-verify</a></div>
     <p class="muted" style="margin:10px 0 0;font-size:.85rem">May mali sa pangalan? Ayusin ito sa itaas, saka pindutin ang "Ipadala ulit sa Gmail". Pareho pa rin ang serial number mo.</p>`:""}
@@ -1224,7 +1225,7 @@ function renderVerify(serial){
   CLOUDRUN.run
     .withSuccessHandler(r=>{ $("#app").innerHTML = r.valid
       ? box(true, `<span class="eyebrow">✔ Tunay na sertipiko</span><h2>Food Safety Quest</h2><p class="muted">Ipinagkaloob kay</p><span class="who">${esc(r.name)}</span>
-          <p class="muted">Natapos ang 13 aralin at ang Rapid Round noong <b style="color:var(--ink)">${esc(r.date)}</b>.</p><p class="num"><b>Serial No.: ${esc(r.serial)}</b></p>`)
+          <p class="muted">Natapos ang 13 aralin at ang Rapid Round noong <b style="color:var(--ink)">${esc(r.date)}</b>.</p>${r.maxXp?`<p class="num" style="font-size:1.4rem;margin:4px 0"><b>Puntos: ${r.score} / 100</b> <span class="muted" style="font-size:.9rem">(${r.xp} sa ${r.maxXp} XP)</span></p>`:""}<p class="num"><b>Serial No.: ${esc(r.serial)}</b></p>`)
       : box(false, `<span class="eyebrow">✖ Hindi makita</span><h2>Walang sertipikong may ganitong serial</h2><p class="num muted">${esc(serial)}</p><p class="muted">Tiyaking tama ang pagkakasulat ng serial number.</p>`); })
     .withFailureHandler(()=>{ $("#app").innerHTML = box(false, '<h2>Hindi maka-connect</h2><p class="muted">Subukan ulit mamaya.</p>'); })
     .verifyCert(serial);
