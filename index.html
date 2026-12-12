@@ -1031,7 +1031,7 @@ function renderBadges(){
     <a class="badge ${champ?"":"locked"}" tabindex="0" role="link" data-go="challenge"><span class="ico" style="--c:var(--gold)">${svg("star",true)}</span><b>Rapid Round Champ</b><small>${champ?"Huling hamon":`Makakuha ng ${CHAL_BADGE}+ sa Rapid Round`}</small></a>
   </div>
 
-  <div class="section-head"><h2>Sertipiko</h2><p>${cert?"Bukas na! Mag-screenshot para maitago.":"Kunin ang lahat ng 14 na badge para mabuksan."}</p></div>
+  <div class="section-head"><h2>Sertipiko</h2><p>${cert?"Bukas na! Awtomatiko rin itong ipinapadala sa Gmail mo bilang PDF.":"Kunin ang lahat ng 14 na badge para mabuksan."}</p></div>
   <div class="cert ${cert?"":"locked"}">
     <span class="eyebrow">${cert?"Sertipiko ng pagkumpleto":"Naka-lock pa"}</span>
     <h2>Food Safety Quest</h2>
@@ -1040,6 +1040,7 @@ function renderBadges(){
     <p style="max-width:52ch" class="muted">sa pagtatapos ng 13 aralin sa food safety at ng Rapid Round, at sa pag-abot sa ranggong <b style="color:var(--ink)">${esc(l.name)}</b>.</p>
     <p class="num muted" style="font-size:.88rem">${cert?today:`${TOPICS.filter(t=>badgeOn(t.id)).length}/13 badge ng aralin · Rapid Round ${champ?"✓":"hindi pa"}`}</p>
     <div class="field"><label for="nm">Pangalan sa sertipiko</label><input id="nm" maxlength="60" placeholder="Isulat ang buong pangalan" value="${esc(S.name||"")}"></div>
+    ${cert?certBox():""}
   </div>
   <div class="subrow"><span>Salamat sa pag-aaral! <b>Mag-subscribe sa YouTube channel</b> para sa iba pang video tungkol sa food safety.</span>${subBtn("Mag-subscribe sa YouTube")}</div>
 
@@ -1050,6 +1051,7 @@ function renderBadges(){
 
 /* ---------- Events ---------- */
 const ACT = {
+  certsend(){ claimCert(true); },
   logout(){ signOut(); },
   read(b){ const id=b.dataset.t; commit(()=>{ S.read[id]=true; }); renderRead(id); refreshSide(); },
   vsel(b){ VSEL[b.dataset.t]=+b.dataset.i; renderVideo(b.dataset.t); },
@@ -1099,7 +1101,7 @@ window.addEventListener("popstate",()=>{ HASH=location.hash.slice(1); route(); }
 var API = "https://script.google.com/macros/s/AKfycbz_CUwkoATtIT6sI_rxn9GV96IHiZuTK28R9M72EdUCFZEeDIIZjWgFWQwY807L3_US/exec", CLIENT_ID = "892346692571-3hilv960fq5r2kjgcompdguerqtgn17f.apps.googleusercontent.com";
 var CLOUDRUN = { get run(){
   var ok = null, fail = null, r = { withSuccessHandler(f){ ok=f; return r; }, withFailureHandler(f){ fail=f; return r; } };
-  ["gLogin","resume","saveProgress"].forEach(fn=>{ r[fn] = function(){
+  ["gLogin","resume","saveProgress","claimCert","verifyCert"].forEach(fn=>{ r[fn] = function(){
     var o=ok, f=fail, args=[].slice.call(arguments);
     fetch(API, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({fn:fn, args:args}), keepalive: fn==="saveProgress"})
       .then(res=>res.json()).then(j=>{ if(j.ok){ o&&o(j.result); } else { f&&f(new Error(j.error)); } }).catch(e=>{ f&&f(e); });
@@ -1114,7 +1116,7 @@ function cloudSave(){ if(!SESSION) return; DIRTY=true; clearTimeout(SYNC); SYNC=
 function pushNow(){
   if(!DIRTY || SAVING || !SESSION) return; DIRTY=false; SAVING=true;
   CLOUDRUN.run
-    .withSuccessHandler(()=>{ SAVING=false; ERRSHOWN=false; if(DIRTY) pushNow(); })
+    .withSuccessHandler(()=>{ SAVING=false; ERRSHOWN=false; if(DIRTY) pushNow(); else maybeClaim(); })
     .withFailureHandler(err=>{ SAVING=false;
       if(/BAD_SESSION/.test(err && err.message)){ toast("Mag-sign in ulit para ma-save ang progreso mo."); signOut(true); return; }
       DIRTY=true; if(!ERRSHOWN){ ERRSHOWN=true; toast("Hindi ma-save online ngayon. Susubukan ulit…"); } clearTimeout(SYNC); SYNC=setTimeout(pushNow,8000); })
@@ -1132,7 +1134,7 @@ function applyLogin(r, isNew){
   try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
   if(r.created) cloudSave();
   if(isNew) toast(r.created ? "Maligayang pagdating, "+r.name+"!" : "Maligayang pagbabalik, "+(S.name||r.name)+"!");
-  paintHeader(); route();
+  paintHeader(); route(); maybeClaim();
 }
 function gsiReady(cb){ (function w(){ if(window.google && google.accounts && google.accounts.id) cb(); else setTimeout(w,100); })(); }
 function onCredential(resp){
@@ -1168,6 +1170,7 @@ function signOut(keepAuto){
   S = fresh(); NEEDLOGIN = true; paintHeader(); go("home");
 }
 function boot(){
+  const qc = new URLSearchParams(location.search).get("cert"); if(qc){ renderVerify(qc); return; }
   let sess=""; try{ sess=localStorage.getItem(SESS_KEY)||""; }catch(e){}
   if(!sess){ route(); return; }
   loadingScreen("Nilo-load ang progreso mo…");
@@ -1177,6 +1180,54 @@ function boot(){
       else renderLogin("Hindi maka-connect. Tingnan ang internet mo at i-refresh ang page.");
     })
     .resume(sess);
+}
+/* ---------- Sertipiko: serial number + PDF sa Gmail (inserted by build.js) ---------- */
+var CLAIMING = false, CLAIM_RETRY = 0;
+function certEligible(){ return TOPICS.every(t=>badgeOn(t.id)) && (S.chal||0)>=CHAL_BADGE; }
+function maybeClaim(){ if(SESSION && certEligible() && !(S.cert && S.cert.serial) && !CLAIMING) claimCert(false); }
+function fmtSent(iso){ try{ return new Date(iso).toLocaleString("fil-PH",{year:"numeric",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}); }catch(e){ return ""; } }
+function certBox(){
+  const c = S.cert || {};
+  const st = !c.serial ? (CLAIMING ? "Ginagawa ang sertipiko mo…" : "Ihahanda ang sertipiko mo…")
+    : c.sent ? "Naipadala na ang PDF sa <b>"+esc(c.email||ME)+"</b> ("+esc(fmtSent(c.sent))+"). Tingnan ang Gmail mo (pati ang Spam)."
+    : c.note==="MAIL_QUOTA" ? "Na-issue na ang serial mo. Ipapadala ang PDF sa Gmail mo sa loob ng 24 oras."
+    : "Hindi pa naipadala ang PDF. Pindutin ang \"Ipadala ulit sa Gmail\".";
+  return `<div id="certbox" style="margin-top:14px;padding:14px 16px;border-radius:16px;background:var(--soft);width:100%;max-width:520px;text-align:left">
+    <p style="margin:0 0 6px"><span class="muted">Serial No.:</span> <b class="num" style="font-size:1.1rem;letter-spacing:.5px">${c.serial?esc(c.serial):"—"}</b></p>
+    <p class="muted" style="margin:0 0 10px;font-size:.92rem">${st}</p>
+    ${c.serial?`<div class="btn-row"><button class="btn" data-act="certsend" ${CLAIMING?"disabled":""}>Ipadala ulit sa Gmail</button><a class="btn ghost" href="?cert=${encodeURIComponent(c.serial)}" target="_blank" rel="noopener">I-verify</a></div>
+    <p class="muted" style="margin:10px 0 0;font-size:.85rem">May mali sa pangalan? Ayusin ito sa itaas, saka pindutin ang "Ipadala ulit sa Gmail". Pareho pa rin ang serial number mo.</p>`:""}
+  </div>`;
+}
+function paintCert(){ const b=document.getElementById("certbox"); if(b) b.outerHTML = certBox(); }
+function claimCert(resend){
+  if(!SESSION || CLAIMING) return; CLAIMING=true; paintCert();
+  pushNow();
+  CLOUDRUN.run
+    .withSuccessHandler(r=>{ CLAIMING=false; CLAIM_RETRY=0; S.cert=r; save(); paintCert();
+      if(r.mailed) toast("Naipadala na ang sertipiko sa "+r.email+"!");
+      else if(r.note==="WAIT") toast("Sandali lang bago magpadala ulit.");
+      else if(r.note==="MAX_SENDS") toast("Naabot na ang limit ng pagpapadala ng sertipiko.");
+      else if(r.note==="MAIL_QUOTA") toast("Ipapadala ang sertipiko sa Gmail mo sa loob ng 24 oras.");
+      else if(r.note==="MAIL_FAIL") toast("Hindi naipadala ang email. Subukan ulit mamaya."); })
+    .withFailureHandler(err=>{ CLAIMING=false; paintCert();
+      if(/NOT_DONE/.test(err && err.message) && CLAIM_RETRY++ < 3){ setTimeout(()=>claimCert(resend), 4000); return; }
+      if(resend) toast("Hindi maipadala ngayon. Subukan ulit mamaya."); })
+    .claimCert(SESSION, S.name||"", !!resend);
+}
+function renderVerify(serial){
+  loadingScreen("Tinitingnan ang sertipiko…");
+  const box = (ok, html) => `<div class="narrow" style="max-width:560px;padding:28px 0">
+    <span class="eyebrow">Food Safety Quest · Pag-verify ng sertipiko</span>
+    <div class="cert ${ok?"":"locked"}" style="margin-top:14px">${html}</div>
+    <p style="margin-top:18px"><a class="btn ghost" href="./">Pumunta sa Food Safety Quest</a></p></div>`;
+  CLOUDRUN.run
+    .withSuccessHandler(r=>{ $("#app").innerHTML = r.valid
+      ? box(true, `<span class="eyebrow">✔ Tunay na sertipiko</span><h2>Food Safety Quest</h2><p class="muted">Ipinagkaloob kay</p><span class="who">${esc(r.name)}</span>
+          <p class="muted">Natapos ang 13 aralin at ang Rapid Round noong <b style="color:var(--ink)">${esc(r.date)}</b>.</p><p class="num"><b>Serial No.: ${esc(r.serial)}</b></p>`)
+      : box(false, `<span class="eyebrow">✖ Hindi makita</span><h2>Walang sertipikong may ganitong serial</h2><p class="num muted">${esc(serial)}</p><p class="muted">Tiyaking tama ang pagkakasulat ng serial number.</p>`); })
+    .withFailureHandler(()=>{ $("#app").innerHTML = box(false, '<h2>Hindi maka-connect</h2><p class="muted">Subukan ulit mamaya.</p>'); })
+    .verifyCert(serial);
 }
 boot();
 </script>
