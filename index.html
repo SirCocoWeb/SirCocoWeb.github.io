@@ -600,7 +600,7 @@ const GAMES = {
 };
 const LEVELS = [[0,"Baguhan sa Kusina"],[150,"Prep Cook"],[350,"Line Cook"],[600,"Sous Chef"],[850,"Head Chef"],[1000,"Food Safety Champion"]];
 const CHAL_LEN = 10, CHAL_SECS = 20, CHAL_BADGE = 8;
-const QUIZ_RETAKE_XP = 5, CHAL_RETAKE_XP = 10; /* bawas na XP sa bawat pag-ulit ng quiz / Rapid Round */
+const QUIZ_RETAKE_XP = 25, CHAL_RETAKE_XP = 50; /* bawas na XP sa bawat pag-ulit ng quiz / Rapid Round */
 const qRetakes = id => Math.max(0, ((S.qtries||{})[id]||1) - 1), chRetakes = () => Math.max(0, (S.chtries||1) - 1);
 
 /* ---------- Progreso ---------- */
