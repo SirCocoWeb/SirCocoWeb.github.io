@@ -600,6 +600,8 @@ const GAMES = {
 };
 const LEVELS = [[0,"Baguhan sa Kusina"],[150,"Prep Cook"],[350,"Line Cook"],[600,"Sous Chef"],[850,"Head Chef"],[1000,"Food Safety Champion"]];
 const CHAL_LEN = 10, CHAL_SECS = 20, CHAL_BADGE = 8;
+const QUIZ_RETAKE_XP = 5, CHAL_RETAKE_XP = 10; /* bawas na XP sa bawat pag-ulit ng quiz / Rapid Round */
+const qRetakes = id => Math.max(0, ((S.qtries||{})[id]||1) - 1), chRetakes = () => Math.max(0, (S.chtries||1) - 1);
 
 /* ---------- Progreso ---------- */
 const KEY = "fsq-progress-v1";
@@ -609,10 +611,10 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} 
 
 function xp(){
   let x = 0;
-  TOPICS.forEach(t=>{ if(S.read[t.id]) x+=20; const q=S.quiz[t.id]; if(q!=null){ x+=q*10; if(q===3) x+=10; } });
+  TOPICS.forEach(t=>{ if(S.read[t.id]) x+=20; const q=S.quiz[t.id]; if(q!=null){ x+=Math.max(0, q*10 + (q===3?10:0) - qRetakes(t.id)*QUIZ_RETAKE_XP); } });
   Object.values(S.games).forEach(v=>x+=v);
   TOPICS.forEach(t=>vids(t.id).forEach(v=>{ if(S.watched[v.yt]) x+=10; }));
-  return x + (S.chal||0)*10;
+  return x + Math.max(0, (S.chal||0)*10 - chRetakes()*CHAL_RETAKE_XP);
 }
 function levelOf(x){ let i=0; LEVELS.forEach((l,k)=>{ if(x>=l[0]) i=k; }); const nx=LEVELS[i+1]; return {i,name:LEVELS[i][1],min:LEVELS[i][0],next:nx?nx[0]:null,nextName:nx?nx[1]:null}; }
 const badgeOn = id => (S.quiz[id]||0) >= 2;
@@ -904,7 +906,8 @@ function refreshSide(){ if(VIEW==="topic"){ renderSide(); if(CUR) renderNextNote
 /* Quiz */
 function renderQuiz(id){
   const t=TMAP[id], st=QZ[id]||(QZ[id]={ans:t.quiz.map(()=>null)});
-  let h = t.quiz.map((q,qi)=>{
+  const tries=(S.qtries||{})[id]||0;
+  let h = `<p class="muted" style="font-size:.9rem;margin:0 0 10px">${tries?`Nasagutan mo na ito nang ${tries} beses. Bawat pag-ulit ay may bawas na ${QUIZ_RETAKE_XP} XP; ang pinakamataas mong score ang bibilangin.`:`Puwedeng ulitin ang quiz, pero may bawas na ${QUIZ_RETAKE_XP} XP sa bawat pag-ulit. Pag-isipang mabuti ang sagot!`}</p>` + t.quiz.map((q,qi)=>{
     const a=st.ans[qi];
     return `<div class="q"><p class="q-n">Tanong ${qi+1} sa ${t.quiz.length}</p><p class="q-t">${esc(q.q)}</p>
       <div class="opts">${q.o.map((o,oi)=>{ let c=""; if(a!=null){ c = oi===q.a?"is-right":oi===a?"is-wrong":"dim"; }
@@ -915,7 +918,8 @@ function renderQuiz(id){
     const sc=st.ans.filter((v,i)=>v===t.quiz[i].a).length, pass=sc>=2;
     h += `<div class="result ${pass?"":"fail"}"><span class="score num">${sc}/3</span>
       <p>${sc===3?`Perpekto! Nakuha mo ang badge na <b>${esc(t.badge)}</b> at 10 XP na bonus.`:pass?`Magaling! Sa iyo na ang badge na <b>${esc(t.badge)}</b>.`:`Kaunti na lang. Balikan ang mga dapat tandaan at subukan ulit.`}</p>
-      <button class="btn ghost" data-act="retry" data-t="${id}">Subukan ulit</button></div>`;
+      ${qRetakes(id)?`<p class="muted num" style="font-size:.9rem">Bawas dahil sa pag-ulit: −${qRetakes(id)*QUIZ_RETAKE_XP} XP</p>`:""}
+      <button class="btn ghost" data-act="retry" data-t="${id}">Subukan ulit (−${QUIZ_RETAKE_XP} XP)</button></div>`;
   }
   $("#quiz").innerHTML = h;
 }
@@ -990,7 +994,8 @@ function renderChallenge(){
         <ul class="rules"><li>${CHAL_LEN} random na tanong mula sa 13 aralin.</li><li>${CHAL_SECS} segundo bawat tanong. Mali kapag naubos ang oras.</li>
         <li>10 XP bawat tamang sagot sa pinakamataas mong score.</li><li>Makakuha ng ${CHAL_BADGE} pataas para sa badge na <b>Rapid Round Champ</b>.</li></ul>
         <p>Pinakamataas mo: <b class="num">${S.chal||0}/${CHAL_LEN}</b></p>
-        <div><button class="btn" data-act="chstart">Simulan ang hamon</button></div></div></div>`;
+        <p class="muted" style="font-size:.9rem">${S.chtries?`Bawat pag-ulit ay may bawas na ${CHAL_RETAKE_XP} XP; ang pinakamataas mong score ang bibilangin.`:`Puwedeng ulitin ang hamon, pero may bawas na ${CHAL_RETAKE_XP} XP sa bawat pag-ulit.`}</p>
+        <div><button class="btn" data-act="chstart">${S.chtries?`Simulan ulit (−${CHAL_RETAKE_XP} XP)`:"Simulan ang hamon"}</button></div></div></div>`;
     return;
   }
   if(CH.phase==="end"){
@@ -998,8 +1003,8 @@ function renderChallenge(){
     app.innerHTML = `<div class="narrow" style="text-align:center;align-items:center"><span class="eyebrow">Tapos ang hamon</span>
       <span class="big-score num">${s}/${CHAL_LEN}</span>
       <p style="font-size:1.1rem;max-width:46ch">${s>=CHAL_BADGE?"Napakahusay! Nakuha mo ang badge na Rapid Round Champ.":s>=6?"Magaling! Ilang tamang sagot pa para sa badge.":"Huwag sumuko. Balikan ang mga aralin at subukan ulit."}</p>
-      <p class="muted">Pinakamataas: <b class="num">${S.chal||0}/${CHAL_LEN}</b></p>
-      <div class="btn-row" style="justify-content:center"><button class="btn" data-act="chstart">Maglaro ulit</button><a class="btn ghost" tabindex="0" role="link" data-go="badges">Tingnan ang badges</a></div></div>`;
+      <p class="muted">Pinakamataas: <b class="num">${S.chal||0}/${CHAL_LEN}</b>${chRetakes()?` · Bawas dahil sa pag-ulit: <b class="num">−${chRetakes()*CHAL_RETAKE_XP} XP</b>`:""}</p>
+      <div class="btn-row" style="justify-content:center"><button class="btn" data-act="chstart">Maglaro ulit (−${CHAL_RETAKE_XP} XP)</button><a class="btn ghost" tabindex="0" role="link" data-go="badges">Tingnan ang badges</a></div></div>`;
     return;
   }
   const q=CH.qs[CH.i], a=CH.pick, answered=a!=null;
@@ -1058,7 +1063,7 @@ const ACT = {
   watched(b){ markWatched(b.dataset.t, b.dataset.v); },  ans(b){
     const id=b.dataset.t, qi=+b.dataset.q, oi=+b.dataset.o, st=QZ[id], t=TMAP[id];
     if(st.ans[qi]!=null) return; st.ans[qi]=oi;
-    if(st.ans.every(v=>v!=null)){ const sc=st.ans.filter((v,i)=>v===t.quiz[i].a).length; commit(()=>{ if(S.quiz[id]==null||sc>S.quiz[id]) S.quiz[id]=sc; }); refreshSide(); }
+    if(st.ans.every(v=>v!=null)){ const sc=st.ans.filter((v,i)=>v===t.quiz[i].a).length; commit(()=>{ S.qtries=S.qtries||{}; S.qtries[id]=(S.qtries[id]||0)+1; if(S.quiz[id]==null||sc>S.quiz[id]) S.quiz[id]=sc; }); refreshSide(); }
     renderQuiz(id);
   },
   retry(b){ const id=b.dataset.t; delete QZ[id]; renderQuiz(id); $("#quiz").scrollIntoView({behavior:"smooth",block:"start"}); },
@@ -1073,7 +1078,7 @@ const ACT = {
   chstart(){ startChallenge(); },
   chans(b){ if(CH.pick!=null) return; stopTimer(); CH.pick=+b.dataset.o; if(CH.pick===CH.qs[CH.i].a) CH.score++; renderChallenge(); },
   chnext(){
-    if(CH.i>=CHAL_LEN-1){ CH.phase="end"; commit(()=>{ if(CH.score>(S.chal||0)) S.chal=CH.score; }); renderChallenge(); }
+    if(CH.i>=CHAL_LEN-1){ CH.phase="end"; commit(()=>{ S.chtries=(S.chtries||0)+1; if(CH.score>(S.chal||0)) S.chal=CH.score; }); renderChallenge(); }
     else { CH.i++; CH.pick=null; CH.left=CHAL_SECS; renderChallenge(); runTimer(); }
   },
   reset(){
